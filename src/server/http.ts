@@ -662,8 +662,34 @@ export function createAppServer(ctx: ServerContext): Server {
           if (!swapped.valid) {
             player.buyInStatus = "FAILED";
             store.updatePlayer(player);
+            if (swapped.noteHash) {
+              const refundStatus = swapped.refundBearerNote
+                ? `auto-refunded ${swapped.refundAmountGrains} grains`
+                : "MANUAL REFUND NEEDED";
+              store.addLog(
+                room.id,
+                pubkey,
+                `${player.displayName}'s direct note (${swapped.noteHash}, ${swapped.amountGrains} grains) rejected: ${refundStatus}.`,
+              );
+            } else {
+              store.addLog(
+                room.id,
+                pubkey,
+                `${player.displayName}'s direct note rejected before receive (token unspent).`,
+              );
+            }
             broadcastRoom(room.id);
-            throw new GameRuleError(`Bearer note rejected: ${swapped.reason ?? "invalid note"}`, 400);
+            sendJson(res, 400, {
+              error: `Bearer note rejected: ${swapped.reason ?? "invalid note"}`,
+              ...(swapped.noteHash ? { noteHash: swapped.noteHash } : {}),
+              ...(swapped.refundBearerNote
+                ? {
+                    refundBearerNote: swapped.refundBearerNote,
+                    refundAmountGrains: swapped.refundAmountGrains?.toString(),
+                  }
+                : {}),
+            });
+            return;
           }
           confirmPlayerBuyIn(store, {
             roomId: room.id,

@@ -494,7 +494,9 @@ async function api(path, options = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `HTTP ${res.status}`);
+    const err = new Error(data.error || `HTTP ${res.status}`);
+    err.data = data;
+    throw err;
   }
   return data;
 }
@@ -3307,6 +3309,13 @@ $("btn-submit-note").addEventListener("click", async () => {
     renderRoom();
     toast("Bearer note swapped and buy-in confirmed.");
   } catch (err) {
+    if (err.data && err.data.refundBearerNote) {
+      $("direct-note-input").value = err.data.refundBearerNote;
+      window.prompt(
+        `Your note did not match the buy-in. Copy this refund note (${err.data.refundAmountGrains} grains):`,
+        err.data.refundBearerNote,
+      );
+    }
     toast(err.message, true);
   }
 });
