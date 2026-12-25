@@ -1,0 +1,17 @@
+# Runtime databases, mint state, and post-quantum eCash wallets (NEVER commit!)
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*wallet*.json
+*.cookie
+
+# Environment & operator secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies & logs
+node_modules/
+*.log
+.DS_Store

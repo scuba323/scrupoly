@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Scrupoly — Bank &amp; Operator Admin</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-glyph">℈</span>
+        <div>
+          <h1>Scrupoly Admin</h1>
+          <div class="subtitle" id="admin-subtitle">Bank, Mint Solvency &amp; Table Operations</div>
+        </div>
+      </div>
+      <div class="auth-area">
+        <a id="btn-back-to-game" href="/" class="btn btn-sm" style="text-decoration:none;">Back to Game</a>
+        <button id="btn-admin-refresh" class="btn btn-sm hidden">Refresh</button>
+        <span id="admin-pubkey" class="mono pill hidden"></span>
+        <button id="btn-admin-login" class="btn btn-primary">Connect NIP-07</button>
+        <button id="btn-admin-logout" class="btn hidden">Logout</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <div id="toast" class="toast hidden"></div>
+
+      <!-- Auth / Access Gate -->
+      <section id="admin-gate" class="card" style="max-width:620px;margin:2.5rem auto;">
+        <div class="welcome-kicker">Restricted Operator Console</div>
+        <h2 id="gate-title">Connect with an Admin Nostr Key</h2>
+        <p class="muted small" id="gate-message">
+          Sign in with NIP-07 (<code>window.nostr</code>). Only verified pubkeys listed in <code>ADMIN_PUBKEYS</code> can access bank controls.
+        </p>
+        <div id="gate-setup-box" class="subcard top-gap hidden">
+          <div class="small muted">Add this line to your <code>.env</code> and restart Scrupoly:</div>
+          <div class="mono small break-all top-gap" id="gate-env-snippet" style="color:var(--gold-bright);"></div>
+          <div class="row-gap top-gap">
+            <button id="btn-copy-env" class="btn btn-sm">Copy .env Line</button>
+          </div>
+        </div>
+        <div class="row-gap top-gap">
+          <button id="btn-gate-login" class="btn btn-primary">Connect NIP-07</button>
+        </div>
+      </section>
+
+      <!-- Main Admin Dashboard -->
+      <section id="admin-dashboard" class="hidden">
+        <!-- Bank & Mint Health Strip -->
+        <div class="kpi-grid">
+          <div class="card" style="margin:0;">
+            <div class="muted small">Mint Wallet Balance</div>
+            <div id="kpi-wallet" class="mono" style="font-size:1.25rem;margin-top:0.2rem;color:var(--gold-bright);">–</div>
+            <div id="kpi-wallet-sub" class="muted" style="font-size:0.72rem;margin-top:0.2rem;"></div>
+          </div>
+          <div class="card" style="margin:0;">
+            <div class="muted small">Active Room Liabilities</div>
+            <div id="kpi-liabilities" class="mono" style="font-size:1.25rem;margin-top:0.2rem;">–</div>
+            <div id="kpi-liabilities-sub" class="muted" style="font-size:0.72rem;margin-top:0.2rem;"></div>
+          </div>
+          <div class="card" style="margin:0;">
+            <div class="muted small">Free Parking Pots</div>
+            <div id="kpi-pots" class="mono" style="font-size:1.25rem;margin-top:0.2rem;">–</div>
+            <div class="muted" style="font-size:0.72rem;margin-top:0.2rem;">Escrowed across tables</div>
+          </div>
+          <div class="card" style="margin:0;">
+            <div class="muted small">Ledger Conservation</div>
+            <div id="kpi-conservation" style="font-size:1.15rem;font-weight:600;margin-top:0.2rem;">–</div>
+            <div id="kpi-rooms-sub" class="muted" style="font-size:0.72rem;margin-top:0.2rem;"></div>
+          </div>
+          <div class="card" style="margin:0;">
+            <div class="muted small">Pending Payouts / Quotes</div>
+            <div id="kpi-pending" class="mono" style="font-size:1.25rem;margin-top:0.2rem;">–</div>
+            <div id="kpi-pending-sub" class="muted" style="font-size:0.72rem;margin-top:0.2rem;"></div>
+          </div>
+        </div>
+
+        <!-- Rooms Table -->
+        <div class="card">
+          <div class="row-between">
+            <h3>Rooms &amp; Bank Balances</h3>
+            <span class="muted small">Click a room to inspect ledger &amp; run bank actions</span>
+          </div>
+          <div id="admin-rooms-table" class="table-wrap muted small">Loading…</div>
+        </div>
+
+        <!-- Room Inspector Panel -->
+        <div id="admin-room-detail" class="card hidden">
+          <div class="row-between">
+            <div class="row-gap">
+              <h3 style="margin:0;">Room <span id="detail-code" class="mono accent"></span></h3>
+              <span id="detail-status" class="pill"></span>
+              <span id="detail-conservation" class="pill"></span>
+            </div>
+            <div class="row-gap">
+              <a id="detail-watch-link" class="btn btn-sm" style="text-decoration:none;" href="/">Open Table</a>
+              <button id="btn-force-end-turn" class="btn btn-sm">Force End Turn</button>
+              <button id="btn-force-settle" class="btn btn-sm">Generate Settlements</button>
+              <button id="btn-resolve-room" class="btn btn-danger btn-sm">Resolve / Refund</button>
+              <button id="btn-close-detail" class="btn btn-sm">Close</button>
+            </div>
+          </div>
+          <div id="detail-meta" class="muted small top-gap"></div>
+
+          <div class="grid-2 top-gap">
+            <div class="subcard">
+              <h4 style="margin:0 0 0.55rem;">Players &amp; Seats</h4>
+              <div id="detail-players" class="table-wrap"></div>
+            </div>
+
+            <div class="subcard">
+              <h4 style="margin:0 0 0.2rem;">In-Game Chip Adjustment</h4>
+              <p class="muted" style="font-size:0.72rem;margin:0 0 0.6rem;">
+                Moves scoreboard chips only — does <strong>not</strong> touch real XSL or your mint wallet.
+              </p>
+              <div class="grid-2-tight" style="grid-template-columns:1fr 1fr;">
+                <label>From Account
+                  <select id="adj-from"></select>
+                </label>
+                <label>To Account
+                  <select id="adj-to"></select>
+                </label>
+              </div>
+              <label>Amount (raw chip units — e.g. 200000 = 𝕄200 on default rooms)
+                <input id="adj-amount" type="number" min="1" step="1000" placeholder="200000" />
+              </label>
+              <label>Reason Memo (required)
+                <input id="adj-memo" type="text" maxlength="140" placeholder="Manual chip correction" />
+              </label>
+              <button id="btn-submit-adjust" class="btn btn-primary btn-sm">Apply Chip Adjustment</button>
+            </div>
+          </div>
+
+          <div class="subcard top-gap">
+            <h4 style="margin:0 0 0.55rem;">Append-Only Ledger</h4>
+            <div id="detail-ledger" class="table-wrap" style="max-height:300px;overflow-y:auto;"></div>
+          </div>
+        </div>
+
+        <!-- Settlements & Pending Quotes -->
+        <div class="grid-2">
+          <div class="card">
+            <h3>Settlements &amp; Payouts</h3>
+            <div id="admin-settlements-table" class="table-wrap muted small">Loading…</div>
+          </div>
+          <div class="card">
+            <h3>Pending Deposit Quotes</h3>
+            <div id="admin-quotes-table" class="table-wrap muted small">Loading…</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/admin.js"></script>
+  </body>
+</html>
