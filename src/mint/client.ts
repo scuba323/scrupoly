@@ -26,7 +26,7 @@ import {
   type AppConfig,
   type ScrupleNetwork,
 } from "../config.ts";
-import { extractScashNullifiers } from "./scash.ts";
+import { extractScashNullifiers, inspectScashToken } from "./scash.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -61,6 +61,8 @@ export interface SwapNoteResult {
   freshBearerNote: string;
   noteHash: string;
   reason?: string;
+  refundBearerNote?: string;
+  refundAmountGrains?: bigint;
 }
 
 export interface MeltResult {
@@ -725,8 +727,59 @@ export class ScrupleCashCliClient implements MintClient {
         reason: "Malformed bearer note: expected scashA... format",
       };
     }
+
+    // Pre-validate decoded token locally BEFORE calling `scruple-cash receive`
+    // so mismatched or wrong-federation notes stay unspent in the player's wallet.
+    let inspected: ReturnType<typeof inspectScashToken>;
+    try {
+      inspected = inspectScashToken(trimmed);
+    } catch (err) {
+      return {
+        valid: false,
+        amountGrains: 0n,
+        freshBearerNote: "",
+        noteHash: "",
+        reason: `Could not decode bearer note: ${err instanceof Error ? err.message : "invalid format"}. Your token was NOT spent.`,
+      };
+    }
+
     return this.runSerialized(async () => {
       await this.ensureReady();
+
+      if (this.federationId && inspected.federationIdHex !== this.federationId.toLowerCase()) {
+        return {
+          valid: false,
+          amountGrains: inspected.totalAmountGrains,
+          freshBearerNote: "",
+          noteHash: "",
+          reason: `Wrong federation ID on token. Your token was NOT spent.`,
+        };
+      }
+
+      let swapFeeGrains: bigint | null = null;
+      try {
+        const fees = await this.getFees();
+        swapFeeGrains = fees.swapFeeGrains;
+      } catch {
+        // Proceed with post-receive verification + auto-refund fallback if /v1/info is unreachable.
+      }
+
+      if (expectedAmountGrains !== undefined && swapFeeGrains !== null) {
+        const requiredInput = expectedAmountGrains + swapFeeGrains;
+        if (inspected.totalAmountGrains !== requiredInput) {
+          return {
+            valid: false,
+            amountGrains: inspected.totalAmountGrains,
+            freshBearerNote: "",
+            noteHash: "",
+            reason:
+              `Token amount (${inspected.totalAmountGrains} grains) does not match the exact required buy-in ` +
+              `(${requiredInput} grains = ${expectedAmountGrains} buy-in + ${swapFeeGrains} mint swap fee). ` +
+              `Your token was NOT spent.`,
+          };
+        }
+      }
+
       try {
         const res = await this.execJson<{
           received_note_id: string;
@@ -734,16 +787,48 @@ export class ScrupleCashCliClient implements MintClient {
         }>(["receive", trimmed]);
         const amount = BigInt(res.amount_grains);
         if (expectedAmountGrains !== undefined && amount !== expectedAmountGrains) {
+          // Defense in depth: the note was already swapped into our wallet (e.g. fee changed mid-flight
+          // or /v1/info was unreachable). Immediately try to issue a refund token back to the player.
+          const feeForRefund = swapFeeGrains ?? 0n;
+          const refundAmount = amount > feeForRefund ? amount - feeForRefund : 0n;
+          let refundBearerNote: string | undefined;
+          let refundAmountGrains: bigint | undefined;
+          if (refundAmount >= SCRUPLE_CONSTANTS.CONSENSUS_MIN_OUTPUT_GRAINS) {
+            try {
+              const refundRes = await this.execJson<{ token?: string; bearer_note?: string }>([
+                "send",
+                "--fed-id",
+                this.federationId,
+                "--amount",
+                refundAmount.toString(),
+                "--memo",
+                "refund-mismatch",
+              ]);
+              const token = refundRes.token ?? refundRes.bearer_note ?? "";
+              if (looksLikeScashNote(token)) {
+                refundBearerNote = token;
+                refundAmountGrains = refundAmount;
+              }
+            } catch {
+              // Operator can refund manually using the logged noteHash and amount.
+            }
+          }
+
           const hint =
             amount < expectedAmountGrains
               ? ` Include the mint's ${expectedAmountGrains - amount}-grain swap fee (send ${expectedAmountGrains + (expectedAmountGrains - amount)} grains).`
               : "";
+          const refundNote = refundBearerNote
+            ? ` A refund note for ${refundAmountGrains} grains was issued automatically — copy and save it now.`
+            : ` Contact the operator with note ID ${res.received_note_id} (${amount} grains received) for a refund.`;
           return {
             valid: false,
             amountGrains: amount,
             freshBearerNote: "",
             noteHash: res.received_note_id,
-            reason: `Swapped amount (${amount}) does not match expected buy-in (${expectedAmountGrains}).${hint}`,
+            refundBearerNote,
+            refundAmountGrains,
+            reason: `Swapped amount (${amount}) does not match expected buy-in (${expectedAmountGrains}).${hint}${refundNote}`,
           };
         }
         return {

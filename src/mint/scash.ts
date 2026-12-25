@@ -153,11 +153,20 @@ export interface ScashNoteNullifier {
   nullifierHex: string;
 }
 
-/**
- * Decode a `scashA...` bearer token and derive each note's spend nullifier
- * for `POST /v1/checkstate`.
- */
-export function extractScashNullifiers(bearerNote: string): ScashNoteNullifier[] {
+export interface ScashTokenInspection {
+  version: number;
+  federationIdHex: string;
+  noteCount: number;
+  totalAmountGrains: bigint;
+}
+
+function decodeScashPayload(bearerNote: string): {
+  version: number;
+  fedId: Uint8Array;
+  payload: Uint8Array;
+  pos: { i: number };
+  noteCount: number;
+} {
   const trimmed = bearerNote.trim();
   if (!trimmed.startsWith("scashA")) {
     throw new Error("Invalid scashA bearer note");
@@ -180,6 +189,49 @@ export function extractScashNullifiers(bearerNote: string): ScashNoteNullifier[]
   pos.i += memoLen;
 
   const noteCount = Number(readVarint(payload, pos));
+  if (pos.i > payload.length) throw new Error("Truncated scashA bearer note header");
+  return { version, fedId, payload, pos, noteCount };
+}
+
+/**
+ * Decode a `scashA...` bearer token locally (without spending it) to inspect
+ * its federation ID, note count, and total grain amount before calling receive.
+ */
+export function inspectScashToken(bearerNote: string): ScashTokenInspection {
+  const { version, fedId, payload, pos, noteCount } = decodeScashPayload(bearerNote);
+  let totalAmountGrains = 0n;
+
+  for (let idx = 0; idx < noteCount; idx++) {
+    readVarint(payload, pos); // tree_id
+    readVarint(payload, pos); // leaf_index
+    const amount = readVarint(payload, pos);
+    const flags = payload[pos.i++];
+    if (pos.i + 32 > payload.length) throw new Error("Truncated scashA note secret");
+    pos.i += 32; // secret
+
+    if ((flags & 1) !== 0) {
+      const lockLen = Number(readVarint(payload, pos));
+      if (pos.i + lockLen > payload.length) throw new Error("Truncated scashA note lock");
+      pos.i += lockLen;
+    }
+
+    totalAmountGrains += amount;
+  }
+
+  return {
+    version,
+    federationIdHex: Buffer.from(fedId).toString("hex"),
+    noteCount,
+    totalAmountGrains,
+  };
+}
+
+/**
+ * Decode a `scashA...` bearer token and derive each note's spend nullifier
+ * for `POST /v1/checkstate`.
+ */
+export function extractScashNullifiers(bearerNote: string): ScashNoteNullifier[] {
+  const { fedId, payload, pos, noteCount } = decodeScashPayload(bearerNote);
   const out: ScashNoteNullifier[] = [];
 
   for (let idx = 0; idx < noteCount; idx++) {

@@ -21,6 +21,7 @@ import {
   generateRoomSettlements,
 } from "../src/game/settlement.ts";
 import { MockMintClient } from "../src/mint/client.ts";
+import { inspectScashToken } from "../src/mint/scash.ts";
 import { createAppServer } from "../src/server/http.ts";
 
 test("Proportional settlement conserves exact buy-in pool with zero float", () => {
@@ -397,6 +398,150 @@ test("proposeTrade rejects NaN/negative/fractional jail card counts", () => {
       proposeTrade(store, room.id, alice, { toPubkey: bob, offerJailCards: -1 }),
     );
   } finally {
+    store.close();
+  }
+});
+
+function encodeVarint(value: bigint): Buffer {
+  const bytes: number[] = [];
+  let v = value;
+  do {
+    let b = Number(v & 0x7fn);
+    v >>= 7n;
+    if (v > 0n) b |= 0x80;
+    bytes.push(b);
+  } while (v > 0n);
+  return Buffer.from(bytes);
+}
+
+test("inspectScashToken decodes multi-note scashA token amount and federation ID without spending", () => {
+  const fedHex = "92".repeat(32);
+  const urlBuf = Buffer.from("https://mint.example", "utf8");
+  const memoBuf = Buffer.from("buyin", "utf8");
+  const note1 = Buffer.concat([
+    encodeVarint(0n), // tree_id
+    encodeVarint(1n), // leaf_index
+    encodeVarint(1_000_000n), // amount
+    Buffer.from([0]), // flags
+    Buffer.alloc(32, 0xaa), // secret
+  ]);
+  const note2 = Buffer.concat([
+    encodeVarint(0n),
+    encodeVarint(2n),
+    encodeVarint(590_000n),
+    Buffer.from([0]),
+    Buffer.alloc(32, 0xbb),
+  ]);
+  const payload = Buffer.concat([
+    Buffer.from([1, 1]), // version=1, suite_id=1
+    Buffer.from(fedHex, "hex"),
+    encodeVarint(BigInt(urlBuf.length)),
+    urlBuf,
+    encodeVarint(BigInt(memoBuf.length)),
+    memoBuf,
+    encodeVarint(2n), // noteCount=2
+    note1,
+    note2,
+  ]);
+  const checksum = Buffer.from([1, 2, 3, 4]);
+  const token = `scashA${Buffer.concat([payload, checksum]).toString("base64url")}`;
+
+  const info = inspectScashToken(token);
+  assert.equal(info.version, 1);
+  assert.equal(info.federationIdHex, fedHex);
+  assert.equal(info.noteCount, 2);
+  assert.equal(info.totalAmountGrains, 1_590_000n);
+});
+
+test("deposit/note forwards refundBearerNote and logs audit entry without exposing raw token", async () => {
+  const store = new GameStore(":memory:");
+  const baseMint = new MockMintClient("devnet");
+  const refundToken = "scashArefundtokenpayload0123456789abcdef";
+  const secretInputToken = "scashAinputtokenpayload0123456789abcdef";
+  const mint = {
+    ...baseMint,
+    getInfo: () => baseMint.getInfo(),
+    createMintQuote: (a: bigint) => baseMint.createMintQuote(a),
+    mintFromQuote: (q: string) => baseMint.mintFromQuote(q),
+    issuePayoutNote: (a: bigint, m: string) => baseMint.issuePayoutNote(a, m),
+    meltToAddress: (a: bigint, d: string, s?: "batched" | "instant") => baseMint.meltToAddress(a, d, s),
+    getMeltStatus: (q: string) => baseMint.getMeltStatus(q),
+    async swapOnReceipt() {
+      return {
+        valid: false,
+        amountGrains: 1_589_999n,
+        freshBearerNote: "",
+        noteHash: "note_00000099",
+        refundBearerNote: refundToken,
+        refundAmountGrains: 1_589_998n,
+        reason: "Swapped amount (1589999) does not match expected buy-in (1500000). A refund note for 1589998 grains was issued automatically.",
+      };
+    },
+  };
+
+  const config = loadConfig();
+  const server = createAppServer({ config, store, mint });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const sk = randomBytes(32).toString("hex");
+    const chalRes = await fetch(`${baseUrl}/api/auth/challenge`, { method: "POST" });
+    const chal = (await chalRes.json()) as { challenge: string };
+    const signed = signNostrEvent(
+      {
+        kind: AUTH_EVENT_KIND,
+        created_at: Math.floor(Date.now() / 1000),
+        tags: [["challenge", chal.challenge]],
+        content: "login",
+      },
+      sk,
+    );
+    const verifyRes = await fetch(`${baseUrl}/api/auth/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ event: signed }),
+    });
+    const session = (await verifyRes.json()) as { token: string };
+
+    const createRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+      },
+      body: JSON.stringify({ buyInGrains: "1500000" }),
+    });
+    const snap = (await createRes.json()) as { room: { id: string; code: string } };
+
+    const depRes = await fetch(`${baseUrl}/api/rooms/${snap.room.code}/deposit/note`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+      },
+      body: JSON.stringify({ bearerNote: secretInputToken }),
+    });
+    assert.equal(depRes.status, 400);
+    const body = (await depRes.json()) as {
+      error: string;
+      noteHash: string;
+      refundBearerNote: string;
+      refundAmountGrains: string;
+    };
+    assert.equal(body.noteHash, "note_00000099");
+    assert.equal(body.refundBearerNote, refundToken);
+    assert.equal(body.refundAmountGrains, "1589998");
+
+    const logs = store.getLogs(snap.room.id);
+    const auditLog = logs.find((l) => l.message.includes("note_00000099"));
+    assert.ok(auditLog, "expected audit log entry for rejected received note");
+    assert.ok(auditLog.message.includes("auto-refunded 1589998 grains"));
+    assert.ok(!auditLog.message.includes(secretInputToken));
+    assert.ok(!auditLog.message.includes(refundToken));
+  } finally {
+    server.close();
     store.close();
   }
 });
