@@ -731,6 +731,7 @@ async function loadPublicRooms() {
         const playerNames = r.players.length ? r.players.map(escapeHtml).join(", ") : "Empty";
         div.innerHTML = `
           <div class="live-table-meta">
+            ${r.name ? `<strong>${escapeHtml(r.name)}</strong>` : ""}
             <strong class="mono accent">${escapeHtml(r.code)}</strong>
             <span class="pill ${statusCls}">${escapeHtml(r.status)}</span>
             <span class="pill">${r.playerCount}/${r.maxPlayers} seats</span>
@@ -786,6 +787,7 @@ async function loadMyRooms() {
       div.className = "room-list-item";
       div.innerHTML = `
         <div>
+          ${r.name ? `<strong>${escapeHtml(r.name)}</strong> ` : ""}
           <strong class="mono">${escapeHtml(r.code)}</strong>
           <span class="pill">${escapeHtml(r.status)}</span>
           <span class="muted small">${fmtGrains(r.buyInGrains)} buy-in</span>
@@ -1003,6 +1005,10 @@ function renderRoom() {
 
   captureBalanceDeltas(players);
 
+  const titlePrefix = $("room-title-prefix");
+  if (titlePrefix) {
+    titlePrefix.textContent = room.name ? room.name : "Room";
+  }
   $("room-code").textContent = room.code;
   $("room-status-pill").textContent = room.status;
   $("spectator-pill").classList.toggle("hidden", isPlayer);
@@ -3228,6 +3234,7 @@ $("btn-create-room").addEventListener("click", async () => {
       method: "POST",
       body: JSON.stringify({
         displayName: $("create-name").value.trim(),
+        roomName: $("create-room-name")?.value.trim() || "",
         buyInGrains: $("create-buyin").value.trim(),
         maxPlayers: Number($("create-max").value),
         houseRules,
