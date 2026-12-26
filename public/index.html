@@ -277,8 +277,9 @@
             <h2>Create Room</h2>
             <div class="grid-2-tight">
               <label>
-                Display Name
-                <input id="create-name" type="text" maxlength="24" placeholder="Alice" />
+                Your Player Name
+                <input id="create-name" type="text" maxlength="24" placeholder="e.g. Alice" />
+                <small id="create-name-source" class="muted hidden"></small>
               </label>
               <label>
                 Max Players
@@ -344,8 +345,9 @@
               <input id="join-code" type="text" maxlength="8" placeholder="ABC123" />
             </label>
             <label>
-              Display Name (optional)
-              <input id="join-name" type="text" maxlength="24" placeholder="Bob" />
+              Your Player Name (optional)
+              <input id="join-name" type="text" maxlength="24" placeholder="e.g. Bob" />
+              <small id="join-name-source" class="muted hidden"></small>
             </label>
             <button id="btn-join-room" class="btn btn-primary">Join Room</button>
           </div>
@@ -560,6 +562,10 @@
               <input id="melt-address-input" type="text" placeholder="dxsl1p... / txsl1p... / xsl1p..." />
               <button type="button" id="btn-scrumple-addr" class="btn hidden" title="Fill address from Scrumple browser wallet (window.scruple)">Use Scrumple</button>
               <button id="btn-claim-melt" class="btn">Melt to L1 Address</button>
+            </div>
+            <div id="melt-address-source" class="small muted top-gap">
+              Need a Scruple L1 payout address or want to publish yours to Nostr (<code>kind:10133</code> / <code>kind:10022</code>)?
+              <a href="https://5tzjs3qjjoky652oxnnxehn80ix4tj1s20y8ocjxaosu7pyt3aa3web.nsite.scuba323.com/" target="_blank" rel="noopener noreferrer">Manage on nsite ↗</a>
             </div>
             <div class="small muted top-gap">L1 melts deduct the mint's network fee reserve from the payout amount before broadcasting.</div>
             <div class="qr-row top-gap">

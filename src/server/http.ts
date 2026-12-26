@@ -15,6 +15,7 @@ import { extname, join, normalize, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { EXPERIMENTAL_MINT_WARNING, SCRUPLE_CONSTANTS, type AppConfig } from "../config.ts";
 import { AUTH_EVENT_KIND, verifyNostrEvent } from "../crypto/nostr.ts";
+import { fetchNostrProfile } from "../crypto/profile.ts";
 import type { GameStore } from "../db/store.ts";
 import { BOARD_SPACES } from "../game/board.ts";
 import {
@@ -400,6 +401,14 @@ export function createAppServer(ctx: ServerContext): Server {
           return;
         }
         sendJson(res, 200, { authenticated: true, pubkey });
+        return;
+      }
+
+      // ---- Read-only Nostr profile/payment metadata (kind:0, kind:10133, kind:10022) ----
+      if (method === "GET" && pathname === "/api/nostr/profile") {
+        const pubkey = requireAuth(req);
+        const profile = await fetchNostrProfile(pubkey, config.network);
+        sendJson(res, 200, profile);
         return;
       }
 

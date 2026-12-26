@@ -588,11 +588,71 @@ async function loadConfig() {
   $("create-buyin-hint").textContent = `Cap: ${fmtGrains(cfg.maxBuyInGrains)} | Default: ${fmtGrains(cfg.defaultBuyInGrains)}`;
 }
 
+async function loadNostrProfile() {
+  if (!state.pubkey) return;
+  try {
+    const profile = await api("/api/nostr/profile");
+    state.nostrProfile = profile;
+    const nsiteUrl = profile.nsiteUrl || "https://5tzjs3qjjoky652oxnnxehn80ix4tj1s20y8ocjxaosu7pyt3aa3web.nsite.scuba323.com/";
+
+    if (profile.displayName) {
+      const createInput = $("create-name");
+      const joinInput = $("join-name");
+      if (createInput && !createInput.value.trim()) {
+        createInput.value = profile.displayName;
+        const hint = $("create-name-source");
+        if (hint) {
+          hint.textContent = "Prefilled from your Nostr kind:0 profile";
+          hint.classList.remove("hidden");
+        }
+      }
+      if (joinInput && !joinInput.value.trim()) {
+        joinInput.value = profile.displayName;
+        const hint = $("join-name-source");
+        if (hint) {
+          hint.textContent = "Prefilled from your Nostr kind:0 profile";
+          hint.classList.remove("hidden");
+        }
+      }
+    }
+
+    const meltInput = $("melt-address-input");
+    const meltSource = $("melt-address-source");
+    if (profile.l1Address && meltInput && !meltInput.value.trim()) {
+      meltInput.value = profile.l1Address;
+    }
+    if (meltSource) {
+      const parts = [];
+      if (profile.l1Address) {
+        parts.push(`L1 address prefilled from your Nostr <code>kind:10133</code> (<code>payto: scruple</code>) — double-check before melting.`);
+      } else {
+        parts.push(`Tip: publish a <code>kind:10133</code> <code>payto:scruple</code> address (or <code>kind:10022</code> eCash zap info) to auto-fill payouts.`);
+      }
+      if (profile.scrupleZapPubkey) {
+        const fedId = state.config?.mintInfo?.federationId;
+        const mintMatch = fedId && Array.isArray(profile.mints)
+          ? profile.mints.some((m) => m.federationId === fedId)
+          : false;
+        parts.push(
+          mintMatch
+            ? `Detected <code>kind:10022</code> Scruple eCash zap info (matches this mint).`
+            : `Detected <code>kind:10022</code> Scruple eCash zap info.`,
+        );
+      }
+      parts.push(`<a href="${escapeHtml(nsiteUrl)}" target="_blank" rel="noopener noreferrer">Manage on nsite ↗</a>`);
+      meltSource.innerHTML = parts.join(" ");
+    }
+  } catch {
+    // Non-fatal: profile lookup is convenience only.
+  }
+}
+
 async function checkSession() {
   const me = await api("/api/auth/me");
   if (me.authenticated) {
     state.pubkey = me.pubkey;
     await loadMyRooms();
+    loadNostrProfile();
   }
   await loadPublicRooms();
   updateViews();
@@ -623,6 +683,7 @@ async function loginNip07() {
     state.token = verified.token;
     toast(`Authenticated as ${shortKey(verified.pubkey)}`);
     await Promise.all([loadMyRooms(), loadPublicRooms()]);
+    loadNostrProfile();
     if (state.snapshot) renderRoom();
     updateViews();
   } catch (err) {
