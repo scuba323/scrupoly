@@ -436,6 +436,7 @@ export function createAppServer(ctx: ServerContext): Server {
           return {
             id: r.id,
             code: r.code,
+            name: r.name,
             status: r.status,
             buyInGrains: r.buyInGrains.toString(),
             poolGrains: r.poolGrains.toString(),
@@ -456,6 +457,7 @@ export function createAppServer(ctx: ServerContext): Server {
         const rooms = store.listRoomsForPubkey(pubkey).map((r) => ({
           id: r.id,
           code: r.code,
+          name: r.name,
           status: r.status,
           buyInGrains: r.buyInGrains.toString(),
           poolGrains: r.poolGrains.toString(),
@@ -485,12 +487,14 @@ export function createAppServer(ctx: ServerContext): Server {
         }
         const maxPlayers = typeof body.maxPlayers === "number" ? body.maxPlayers : 4;
         const displayName = typeof body.displayName === "string" ? body.displayName : undefined;
+        const roomName = typeof body.roomName === "string" ? body.roomName : undefined;
         const houseRules = body.houseRules && typeof body.houseRules === "object"
           ? (body.houseRules as Record<string, boolean>)
           : undefined;
         const { room } = createRoom(store, {
           hostPubkey: pubkey,
           hostDisplayName: displayName,
+          roomName,
           buyInGrains,
           maxPlayers,
           houseRules,

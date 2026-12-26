@@ -15,6 +15,7 @@ import {
   adminForceEndTurn,
   buildColorSet,
   buildHouse,
+  buildRoomSnapshot,
   buyPendingProperty,
   calculateRentGrains,
   cancelTrade,
@@ -790,6 +791,29 @@ test("leaveLobbyRoom removes unconfirmed player, transfers host, and refunds con
     const res2 = leaveLobbyRoom(store, room.id, BOB);
     assert.equal(res2.refunded, false);
     assert.equal(store.getRoomById(room.id)!.status, "CANCELLED");
+  } finally {
+    store.close();
+  }
+});
+
+test("createRoom stores optional roomName (collapsed and capped at 32 chars) and defaults to empty", () => {
+  const store = new GameStore(":memory:");
+  try {
+    const named = createRoom(store, {
+      hostPubkey: ALICE,
+      buyInGrains: 1_500_000n,
+      roomName: "  TS   Monopoly   Room   Extra   Long   Title  ",
+    });
+    assert.equal(named.room.name, "TS Monopoly Room Extra Long Titl");
+    assert.equal(store.getRoomById(named.room.id)!.name, "TS Monopoly Room Extra Long Titl");
+    assert.equal(buildRoomSnapshot(store, named.room.id).room.name, "TS Monopoly Room Extra Long Titl");
+
+    const unnamed = createRoom(store, {
+      hostPubkey: BOB,
+      buyInGrains: 1_500_000n,
+    });
+    assert.equal(unnamed.room.name, "");
+    assert.equal(store.getRoomById(unnamed.room.id)!.name, "");
   } finally {
     store.close();
   }

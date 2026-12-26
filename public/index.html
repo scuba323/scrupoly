@@ -275,6 +275,10 @@
         <div class="grid-2">
           <div class="card">
             <h2>Create Room</h2>
+            <label>
+              Room Name (optional)
+              <input id="create-room-name" type="text" maxlength="32" placeholder="e.g. Friday Night Monopoly" />
+            </label>
             <div class="grid-2-tight">
               <label>
                 Your Player Name
@@ -372,7 +376,7 @@
         <div class="room-header card">
           <div>
             <div class="row-gap">
-              <h2>Room <span id="room-code" class="mono accent"></span></h2>
+              <h2><span id="room-title-prefix">Room</span> <span id="room-code" class="mono accent"></span></h2>
               <span id="room-status-pill" class="pill"></span>
               <span id="sse-pill" class="pill pill-live hidden"><span class="live-dot"></span>Live</span>
               <span id="spectator-pill" class="pill pill-spectator hidden">Watch Only</span>

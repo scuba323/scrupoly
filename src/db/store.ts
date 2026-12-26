@@ -78,6 +78,7 @@ export class GameStore {
       CREATE TABLE IF NOT EXISTS rooms (
         id TEXT PRIMARY KEY,
         code TEXT UNIQUE NOT NULL,
+        name TEXT NOT NULL DEFAULT '',
         host_pubkey TEXT NOT NULL,
         status TEXT NOT NULL,
         buy_in_grains TEXT NOT NULL,
@@ -232,6 +233,9 @@ export class GameStore {
     if (!colNames.has("fairness_json")) {
       this.db.exec("ALTER TABLE rooms ADD COLUMN fairness_json TEXT;");
     }
+    if (!colNames.has("name")) {
+      this.db.exec("ALTER TABLE rooms ADD COLUMN name TEXT NOT NULL DEFAULT '';");
+    }
     const playerCols = this.db.prepare("PRAGMA table_info(players)").all() as Array<{ name: string }>;
     const playerColNames = new Set(playerCols.map((c) => c.name));
     if (!playerColNames.has("timeout_strikes")) {
@@ -314,6 +318,7 @@ export class GameStore {
     return {
       id: String(row.id),
       code: String(row.code),
+      name: row.name === undefined || row.name === null ? "" : String(row.name),
       hostPubkey: String(row.host_pubkey),
       status: String(row.status) as RoomStatus,
       buyInGrains: BigInt(String(row.buy_in_grains)),
@@ -349,17 +354,18 @@ export class GameStore {
     this.db
       .prepare(
         `INSERT INTO rooms (
-          id, code, host_pubkey, status, buy_in_grains, grains_per_dollar, max_players,
+          id, code, name, host_pubkey, status, buy_in_grains, grains_per_dollar, max_players,
           house_rules_json, current_turn_index, turn_phase, doubles_count, last_dice_json,
           pending_space_index, auction_json, pending_debt_grains, pending_creditor_pubkey,
           chance_deck_json, chance_deck_pos, chest_deck_json, chest_deck_pos,
           last_card_text, last_events_json, fairness_json, winner_pubkey, pool_grains, turn_number,
           created_at, updated_at, started_at, finished_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         room.id,
         room.code,
+        room.name,
         room.hostPubkey,
         room.status,
         room.buyInGrains.toString(),

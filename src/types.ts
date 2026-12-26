@@ -129,6 +129,7 @@ export interface TurnEventRecord {
 export interface RoomRecord {
   id: string;
   code: string;
+  name: string;
   hostPubkey: string;
   status: RoomStatus;
   buyInGrains: bigint;

@@ -135,6 +135,7 @@ export function createRoom(
   params: {
     hostPubkey: string;
     hostDisplayName?: string;
+    roomName?: string;
     buyInGrains: bigint;
     maxPlayers?: number;
     houseRules?: Partial<HouseRules>;
@@ -152,9 +153,11 @@ export function createRoom(
 
   const now = Math.floor(Date.now() / 1000);
   const { serverSeed, serverSeedHash } = generateServerSeed();
+  const roomName = (params.roomName ?? "").trim().replace(/\s+/g, " ").slice(0, 32);
   const room: RoomRecord = {
     id: `rm_${randomBytes(10).toString("hex")}`,
     code,
+    name: roomName,
     hostPubkey: params.hostPubkey,
     status: "LOBBY",
     buyInGrains: params.buyInGrains,
@@ -2538,6 +2541,7 @@ export function buildRoomSnapshot(store: GameStore, roomId: string): RoomSnapsho
     room: {
       id: room.id,
       code: room.code,
+      name: room.name,
       hostPubkey: room.hostPubkey,
       status: room.status,
       buyInGrains: room.buyInGrains.toString(),
